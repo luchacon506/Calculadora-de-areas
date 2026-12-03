@@ -297,7 +297,7 @@ footer { text-align:center; font-size:0.75rem; padding:10px; background: var(--a
           </div>
         </div>
         <div class="nota">
-          Los puestos administrativos suman a <b>funcionarios</b> (comedor, SS y per-cápita). El <b>personal operativo</b> genera Comedor Operativo, vestidor y duchas por separado, y también cuenta en SS y per-cápita.
+          Puestos administrativos y <b>personal operativo de campo</b> suman a <b>Funcionarios</b> en el resumen. El operativo genera Comedor Operativo, vestidor y duchas por separado (no usa el comedor de funcionarios). Vigilancia y limpieza van en <b>Personal complementario</b>.
         </div>
         <div class="campo notas-seccion">
           <label>Notas de puestos <span class="hint">opcional · solo sale en el informe si se completa</span></label>
@@ -834,14 +834,14 @@ function recopilarDatos() {
 
   const nUsuariosEspeciales = especiales.reduce((s, e) => s + e.usuarios, 0);
 
-  /* Personal Complementario = vigilancia + limpieza + operativo */
-  const nPersonalComplementario = inp.nVigilancia + inp.nLimpieza + inp.nOperativo;
+  /* Funcionarios = puestos administrativos + usuarios especiales + personal operativo de campo */
+  const nFuncionarios = inp.nPlataforma + inp.nEstacion + inp.nEstacionL + inp.nOficina + inp.nRecepcion + nUsuariosEspeciales + inp.nOperativo;
 
-  /* Funcionarios = plataforma + estaciones + oficina + recepción + usuarios especiales */
-  const nFuncionarios = inp.nPlataforma + inp.nEstacion + inp.nEstacionL + inp.nOficina + inp.nRecepcion + nUsuariosEspeciales;
+  /* Personal complementario de apoyo = solo vigilancia + limpieza */
+  const nPersonalComplementario = inp.nVigilancia + inp.nLimpieza;
 
-  /* Trabajadores administrativos (sin operativo) para comedor principal */
-  const nFuncAdmin = nFuncionarios + inp.nVigilancia + inp.nLimpieza;
+  /* Comedor principal: puestos admin + especiales + vigilancia + limpieza (sin operativo; ellos tienen comedor propio) */
+  const nFuncAdmin = inp.nPlataforma + inp.nEstacion + inp.nEstacionL + inp.nOficina + inp.nRecepcion + nUsuariosEspeciales + inp.nVigilancia + inp.nLimpieza;
   /* Total que trabaja en el edificio (para SS y per-cápita) */
   const nFunc = nFuncionarios + nPersonalComplementario;
   const totalPersonas = nFunc + inp.nVisitantes;
@@ -1256,207 +1256,328 @@ function importarJSON(ev) {
 }
 
 /* ============================================================
-   Exportar Excel (.xls) con colores AyA — legible para logística
+   Exportar Excel (.xls SpreadsheetML) con FÓRMULAS editables
+   Hoja Entrada = inputs · Hoja Resultados = mismas reglas del app
    ============================================================ */
 function exportarExcel() {
   const d = recopilarDatos();
-  const AZUL = '#1B294E';
-  const DORADO = '#C9AD6E';
-  const DORADO_OSC = '#8B7338';
-  const FONDO = '#F5F6FA';
-  const BLANCO = '#FFFFFF';
-  const GRIS = '#5B678A';
-  const TINTE = '#F7F1E3';
+  const inp = d.inp;
 
-  const th = 'background:' + AZUL + ';color:' + BLANCO + ';font-weight:700;text-align:left;padding:8px 10px;border:1px solid ' + AZUL + ';';
-  const thC = th + 'text-align:center;';
-  const thR = th + 'text-align:right;';
-  const td = 'padding:6px 10px;border:1px solid #C5CAD8;color:' + AZUL + ';vertical-align:top;';
-  const tdC = td + 'text-align:center;font-weight:700;';
-  const tdR = td + 'text-align:right;font-weight:600;';
-  const tdDesc = td + 'color:' + GRIS + ';font-size:11px;';
-  const sec = 'background:' + TINTE + ';color:' + AZUL + ';font-weight:700;text-transform:uppercase;letter-spacing:0.5px;padding:7px 10px;border:1px solid #E0D4B8;';
-  const total = 'background:' + AZUL + ';color:' + BLANCO + ';font-weight:700;padding:8px 10px;border:1px solid ' + AZUL + ';';
-  const kpiL = 'background:' + FONDO + ';color:' + GRIS + ';font-size:10px;text-transform:uppercase;padding:6px 10px;border:1px solid #D5DAE6;';
-  const kpiV = 'background:' + BLANCO + ';color:' + AZUL + ';font-size:16px;font-weight:700;padding:8px 10px;border:1px solid #D5DAE6;';
-  const kpiDestL = 'background:' + AZUL + ';color:' + DORADO + ';font-size:10px;text-transform:uppercase;padding:6px 10px;border:1px solid ' + AZUL + ';';
-  const kpiDestV = 'background:' + AZUL + ';color:' + BLANCO + ';font-size:16px;font-weight:700;padding:8px 10px;border:1px solid ' + AZUL + ';';
-  const stTitulo = 'background:' + AZUL + ';color:' + BLANCO + ';font-size:16px;font-weight:700;padding:12px 14px;border:1px solid ' + AZUL + ';';
-  const sub = 'background:' + DORADO + ';color:' + AZUL + ';font-weight:700;padding:8px 10px;border:1px solid ' + DORADO_OSC + ';';
-  const notaSt = 'background:' + TINTE + ';color:' + AZUL + ';padding:8px 10px;border-left:3px solid ' + DORADO + ';border:1px solid #E0D4B8;';
-
-  const escX = (s) => String(s == null ? '' : s)
+  const num = (v) => (isFinite(+v) ? +v : 0);
+  const xmlEsc = (s) => String(s == null ? '' : s)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-  const filaDatos = (concepto, cant, obs) =>
-    `<tr><td style="${td}">${escX(concepto)}</td><td style="${tdC}">${escX(cant)}</td><td style="${tdDesc}">${escX(obs)}</td></tr>`;
+  /* ---- estilos AyA ---- */
+  const styles = `
+  <Styles>
+    <Style ss:ID="Default"><Font ss:FontName="Calibri" ss:Size="11" ss:Color="#1B294E"/></Style>
+    <Style ss:ID="Titulo"><Interior ss:Color="#1B294E" ss:Pattern="Solid"/><Font ss:FontName="Calibri" ss:Size="14" ss:Bold="1" ss:Color="#FFFFFF"/><Alignment ss:Horizontal="Left" ss:Vertical="Center"/></Style>
+    <Style ss:ID="Subtitulo"><Interior ss:Color="#C9AD6E" ss:Pattern="Solid"/><Font ss:FontName="Calibri" ss:Size="12" ss:Bold="1" ss:Color="#1B294E"/></Style>
+    <Style ss:ID="Seccion"><Interior ss:Color="#F7F1E3" ss:Pattern="Solid"/><Font ss:FontName="Calibri" ss:Size="11" ss:Bold="1" ss:Color="#1B294E"/></Style>
+    <Style ss:ID="Enc"><Interior ss:Color="#1B294E" ss:Pattern="Solid"/><Font ss:FontName="Calibri" ss:Size="11" ss:Bold="1" ss:Color="#FFFFFF"/><Alignment ss:Horizontal="Center"/></Style>
+    <Style ss:ID="EncIzq"><Interior ss:Color="#1B294E" ss:Pattern="Solid"/><Font ss:FontName="Calibri" ss:Size="11" ss:Bold="1" ss:Color="#FFFFFF"/></Style>
+    <Style ss:ID="Input"><Interior ss:Color="#FFF2CC" ss:Pattern="Solid"/><Font ss:FontName="Calibri" ss:Size="11" ss:Color="#1B294E"/><Alignment ss:Horizontal="Center"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#C9AD6E"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#C9AD6E"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#C9AD6E"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#C9AD6E"/></Borders><NumberFormat ss:Format="0"/></Style>
+    <Style ss:ID="InputDec"><Interior ss:Color="#FFF2CC" ss:Pattern="Solid"/><Font ss:FontName="Calibri" ss:Size="11" ss:Color="#1B294E"/><Alignment ss:Horizontal="Center"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#C9AD6E"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#C9AD6E"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#C9AD6E"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#C9AD6E"/></Borders><NumberFormat ss:Format="0.0"/></Style>
+    <Style ss:ID="Formula"><Interior ss:Color="#E8EEF7" ss:Pattern="Solid"/><Font ss:FontName="Calibri" ss:Size="11" ss:Color="#1B294E"/><Alignment ss:Horizontal="Right"/><NumberFormat ss:Format="0.0"/></Style>
+    <Style ss:ID="FormulaInt"><Interior ss:Color="#E8EEF7" ss:Pattern="Solid"/><Font ss:FontName="Calibri" ss:Size="11" ss:Color="#1B294E"/><Alignment ss:Horizontal="Center"/><NumberFormat ss:Format="0"/></Style>
+    <Style ss:ID="Total"><Interior ss:Color="#1B294E" ss:Pattern="Solid"/><Font ss:FontName="Calibri" ss:Size="12" ss:Bold="1" ss:Color="#DEC584"/><Alignment ss:Horizontal="Right"/><NumberFormat ss:Format="0.0"/></Style>
+    <Style ss:ID="TotalTxt"><Interior ss:Color="#1B294E" ss:Pattern="Solid"/><Font ss:FontName="Calibri" ss:Size="12" ss:Bold="1" ss:Color="#FFFFFF"/></Style>
+    <Style ss:ID="Nota"><Interior ss:Color="#F7F1E3" ss:Pattern="Solid"/><Font ss:FontName="Calibri" ss:Size="10" ss:Color="#5B678A"/><Alignment ss:WrapText="1"/></Style>
+    <Style ss:ID="Label"><Font ss:FontName="Calibri" ss:Size="11" ss:Color="#1B294E"/></Style>
+    <Style ss:ID="Hint"><Font ss:FontName="Calibri" ss:Size="10" ss:Color="#5B678A" ss:Italic="1"/></Style>
+    <Style ss:ID="KPI"><Interior ss:Color="#1B294E" ss:Pattern="Solid"/><Font ss:FontName="Calibri" ss:Size="14" ss:Bold="1" ss:Color="#FFFFFF"/><Alignment ss:Horizontal="Center"/><NumberFormat ss:Format="0.0"/></Style>
+    <Style ss:ID="KPILbl"><Interior ss:Color="#C9AD6E" ss:Pattern="Solid"/><Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#1B294E"/><Alignment ss:Horizontal="Center"/></Style>
+  </Styles>`;
 
-  let html = `
-<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
-<head>
-<meta charset="UTF-8">
-<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet>
-<x:Name>Cálculo de Área AyA</x:Name>
-<x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions>
-</x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->
-<style>
-  table { border-collapse: collapse; font-family: Calibri, Arial, sans-serif; font-size: 12px; }
-  td, th { mso-number-format:'\\@'; }
-  .num { mso-number-format:'0.0'; }
-</style>
-</head>
-<body>
-<table>
-  <tr><td colspan="4" style="${stTitulo}">Calculadora de Área · Edificaciones · AyA</td></tr>
-  <tr><td colspan="4" style="${sub}">${escX(d.inp.tituloInforme || 'Sin título de informe')}</td></tr>
-  <tr><td colspan="4" style="${tdDesc}">Exportado: ${escX(new Date().toLocaleString('es-CR'))}${d.inp.elaboradoPor ? ' · Elaborado por: ' + escX(d.inp.elaboradoPor) : ''}</td></tr>
-  <tr><td colspan="4" style="height:8px;border:none;"></td></tr>
+  /* Helpers filas */
+  const rowStr = (cells) => '<Row>' + cells + '</Row>';
+  const cStr = (text, style) => `<Cell${style ? ' ss:StyleID="' + style + '"' : ''}><Data ss:Type="String">${xmlEsc(text)}</Data></Cell>`;
+  const cNum = (n, style) => `<Cell${style ? ' ss:StyleID="' + style + '"' : ''}><Data ss:Type="Number">${num(n)}</Data></Cell>`;
+  const cForm = (formula, cached, style, type) => `<Cell ss:StyleID="${style || 'Formula'}" ss:Formula="${xmlEsc(formula)}"><Data ss:Type="${type || 'Number'}">${cached}</Data></Cell>`;
 
-  <!-- RESUMEN -->
-  <tr><td colspan="4" style="${sub}">1. Resumen ejecutivo</td></tr>
-  <tr>
-    <td style="${kpiDestL}">Área total requerida</td>
-    <td style="${kpiL}">Ocupantes totales</td>
-    <td style="${kpiL}">Área por persona</td>
-    <td style="${kpiL}">Funcionarios</td>
-  </tr>
-  <tr>
-    <td style="${kpiDestV}">${fmt(d.totalGeneral, 1)} m²</td>
-    <td style="${kpiV}">${fmtInt(d.totalPersonas)}</td>
-    <td style="${kpiV}">${fmt(d.perCapita, 1)} m²</td>
-    <td style="${kpiV}">${fmtInt(d.nFuncionarios)}</td>
-  </tr>
-  <tr>
-    <td style="${kpiL}">Personal complementario</td>
-    <td style="${kpiL}">Visitantes</td>
-    <td style="${kpiL}">Personal operativo</td>
-    <td style="${kpiL}">Pisos</td>
-  </tr>
-  <tr>
-    <td style="${kpiV}">${fmtInt(d.nPersonalComplementario)}</td>
-    <td style="${kpiV}">${fmtInt(d.inp.nVisitantes)}</td>
-    <td style="${kpiV}">${fmtInt(d.inp.nOperativo)}</td>
-    <td style="${kpiV}">${fmtInt(d.inp.nPisos)}</td>
-  </tr>
-  <tr><td colspan="4" style="height:10px;border:none;"></td></tr>
+  /* ========== HOJA ENTRADA ==========
+     Columna B = valores editables (amarillo)
+     Filas fijas para que Resultados pueda referenciarlas
+  */
+  /*
+    B2  plataforma
+    B3  estacion recta
+    B4  estacion L
+    B5  oficina
+    B6  recepcion
+    B7  operativo
+    B8  visitantes
+    B9  pisos
+    B10 mujeres
+    B11 lactancia
+    B12 vigilancia
+    B13 limpieza
+    B14 salas ind
+    B15 salas grup cant
+    B16 salas grup cap
+    B17 salas cap cant
+    B18 salas cap cap
+    B19 estac inst
+    B20 estac vis
+    B21 chk estac (1/0)
+    B22 centro comercial (1/0)
+    B23 usuarios especiales
+    B24 m2 especiales
+  */
+  const entradaRows = [];
+  entradaRows.push(rowStr(cStr('CALCULADORA DE ÁREA · AyA — HOJA DE ENTRADA', 'Titulo') + cStr('', 'Titulo') + cStr('', 'Titulo')));
+  entradaRows.push(rowStr(cStr(inp.tituloInforme || 'Sin título', 'Subtitulo') + cStr('', 'Subtitulo') + cStr('Celdas amarillas = editables', 'Subtitulo')));
+  entradaRows.push(rowStr(cStr('Parámetro', 'EncIzq') + cStr('Valor', 'Enc') + cStr('Nota / unidad', 'EncIzq')));
 
-  <!-- DATOS DE ENTRADA -->
-  <tr><td colspan="4" style="${sub}">2. Datos de entrada</td></tr>
-  <tr>
-    <th style="${th}">Concepto</th>
-    <th style="${thC}">Cantidad</th>
-    <th style="${th}" colspan="2">Observación</th>
-  </tr>
-  <tr><td colspan="4" style="${sec}">Puestos de trabajo</td></tr>
-  ${filaDatos('Plataforma / ventanilla', d.inp.nPlataforma, '6 m² · mueble 4.75×0.70 m')}
-  ${filaDatos('Recepción', d.inp.nRecepcion, '10 m² · mueble L + mostrador')}
-  ${filaDatos('Estación recta', d.inp.nEstacion, '8 m² · escritorio 1.50×0.60 m')}
-  ${filaDatos('Estación en L', d.inp.nEstacionL, '10 m² · 1.80×1.20 + lateral 0.80×0.60')}
-  ${filaDatos('Oficina privada', d.inp.nOficina, '12 m² · escritorio L')}
-  ${filaDatos('Personal operativo (campo)', d.inp.nOperativo, 'Comedor operativo + vestidor 1.5 m² + 1 ducha/10')}
-  <tr><td colspan="4" style="${sec}">Afluencia y edificio</td></tr>
-  ${filaDatos('Visitantes simultáneos', d.inp.nVisitantes, 'Espera 1.4 m² c/u')}
-  ${filaDatos('Número de pisos', d.inp.nPisos, 'TI y aseo 3 m² por piso')}
-  ${filaDatos('Funcionarias mujeres', d.inp.nMujeres, 'Split H/M SS · lactancia CIHSE ≥30')}
-  ${filaDatos('En período de lactancia', d.inp.nLactancia, '≥1 obliga sala 9 m² (Decreto 44943)')}
-  <tr><td colspan="4" style="${sec}">Personal de apoyo</td></tr>
-  ${filaDatos('Vigilantes', d.inp.nVigilancia, '4 m² c/u · ocupante')}
-  ${filaDatos('Personal de limpieza', d.inp.nLimpieza, 'Cuenta como ocupante')}
-  <tr><td colspan="4" style="${sec}">Salas</td></tr>
-  ${filaDatos('Salas individuales', d.inp.nSalasInd, '1 persona · mín. 4 m²')}
-  ${filaDatos('Salas grupales', d.inp.nSalasGrupCant, d.inp.nSalasGrupCap + ' personas/sala · 2.5 m² c/u')}
-  ${filaDatos('Salas de capacitación', d.inp.nSalasCapCant, d.inp.nSalasCapCap + ' personas/sala · mesa 0.90×1.50 c/2 pers.')}
-  <tr><td colspan="4" style="${sec}">Estacionamiento y ubicación</td></tr>
-  ${filaDatos('Estacionamiento institucional', d.inp.chkEstac ? d.inp.nEstacInst : 0, '12.5 m² c/u · informativo (no suma al total)')}
-  ${filaDatos('Estacionamiento visitantes', d.inp.chkEstac ? d.inp.nEstacVis : 0, 'Accesible máx(2, 5%) · informativo')}
-  ${filaDatos('Centro comercial', d.inp.esCentroComercial ? 'Sí' : 'No', d.inp.esCentroComercial ? 'Exime SS Ley 7600' : 'Requiere SS Ley 7600')}
-  <tr><td colspan="4" style="height:10px;border:none;"></td></tr>
+  const putIn = (label, val, hint, style) => {
+    entradaRows.push(rowStr(cStr(label, 'Label') + cNum(val, style || 'Input') + cStr(hint, 'Hint')));
+  };
 
-  <!-- DESGLOSE DE ÁREAS -->
-  <tr><td colspan="4" style="${sub}">3. Desglose de áreas</td></tr>
-  <tr>
-    <th style="${th}">Área</th>
-    <th style="${thC}">Cant.</th>
-    <th style="${th}">Detalle</th>
-    <th style="${thR}">m²</th>
-  </tr>`;
+  entradaRows.push(rowStr(cStr('1. PUESTOS DE TRABAJO', 'Seccion') + cStr('', 'Seccion') + cStr('', 'Seccion')));
+  putIn('Plataforma / ventanilla', inp.nPlataforma, '6 m² c/u');
+  putIn('Estación recta', inp.nEstacion, '8 m² c/u');
+  putIn('Estación en L', inp.nEstacionL, '10 m² c/u');
+  putIn('Oficina privada', inp.nOficina, '12 m² c/u');
+  putIn('Recepción', inp.nRecepcion, '10 m² c/u');
+  putIn('Personal operativo (campo)', inp.nOperativo, 'Comedor + vestidor 1.5 m² + ducha/10');
 
-  d.filas.forEach(f => {
-    if (f.tipo === 'seccion') {
-      html += `<tr><td colspan="4" style="${sec}">${escX(f.nombre)}</td></tr>`;
-    } else {
-      const m2 = f.valor > 0 ? fmt(f.valor, 1) : '—';
-      html += `<tr>
-        <td style="${td}">${escX(f.area)}</td>
-        <td style="${tdC}">${escX(String(f.cant))}</td>
-        <td style="${tdDesc}">${escX(f.detalle.replace(/<[^>]+>/g, ''))}</td>
-        <td style="${tdR}" class="num">${m2}</td>
-      </tr>`;
-    }
-  });
+  entradaRows.push(rowStr(cStr('2. AFLUENCIA Y EDIFICIO', 'Seccion') + cStr('', 'Seccion') + cStr('', 'Seccion')));
+  putIn('Visitantes simultáneos', inp.nVisitantes, 'Espera 1.4 m² c/u');
+  putIn('Número de pisos', inp.nPisos, 'TI y aseo 3 m² × piso · ≥2 elevador/rampa');
+  putIn('Funcionarias mujeres', inp.nMujeres, 'Split SS · ≥30 lactancia CIHSE');
+  putIn('En período de lactancia', inp.nLactancia, '≥1 obliga sala 9 m²');
 
-  html += `
-  <tr>
-    <td colspan="3" style="${total}">TOTAL ÁREA REQUERIDA (sin estacionamiento)</td>
-    <td style="${total}color:${DORADO};text-align:right;" class="num">${fmt(d.totalGeneral, 1)} m²</td>
-  </tr>`;
+  entradaRows.push(rowStr(cStr('3. PERSONAL DE APOYO', 'Seccion') + cStr('', 'Seccion') + cStr('', 'Seccion')));
+  putIn('Vigilantes', inp.nVigilancia, '4 m² c/u');
+  putIn('Personal de limpieza', inp.nLimpieza, 'Cuenta como ocupante');
 
-  if (d.hayEstac) {
-    html += `<tr><td colspan="4" style="${notaSt}">Estacionamiento (no incluido en el total): ${fmtInt(d.inp.nEstacInst)} institucional(es)${d.inp.nEstacVis ? ' · ' + fmtInt(d.inp.nEstacVis) + ' visitante(s)' : ''}</td></tr>`;
-  }
+  entradaRows.push(rowStr(cStr('4. SALAS', 'Seccion') + cStr('', 'Seccion') + cStr('', 'Seccion')));
+  putIn('Salas individuales', inp.nSalasInd, 'mín. 4 m²');
+  putIn('Cantidad salas grupales', inp.nSalasGrupCant, 'Cantidad de salas');
+  putIn('Capacidad por sala grupal', inp.nSalasGrupCap, 'Personas · 2.5 m² c/u');
+  putIn('Cantidad salas capacitación', inp.nSalasCapCant, 'Cantidad de aulas');
+  putIn('Capacidad por capacitación', inp.nSalasCapCap, 'Personas · 2.5 m² c/u');
 
-  html += `
-  <tr><td colspan="4" style="height:10px;border:none;"></td></tr>
+  entradaRows.push(rowStr(cStr('5. ESTACIONAMIENTO Y CONTEXTO', 'Seccion') + cStr('', 'Seccion') + cStr('', 'Seccion')));
+  putIn('Estacionamientos institucionales', inp.nEstacInst, '12.5 m² × 1.3 circ. · informativo');
+  putIn('Estacionamientos visitantes', inp.nEstacVis, 'Acc. máx(2,5%) · informativo');
+  putIn('¿Tiene estacionamiento? (1=Sí, 0=No)', inp.chkEstac ? 1 : 0, 'Active 1 para considerar estac.');
+  putIn('¿Centro comercial? (1=Sí, 0=No)', inp.esCentroComercial ? 1 : 0, '1 exime SS Ley 7600');
 
-  <!-- MOBILIARIO -->
-  <tr><td colspan="4" style="${sub}">4. Mobiliario estimado</td></tr>
-  <tr>
-    <th style="${th}">Mueble</th>
-    <th style="${th}" colspan="2">Dimensiones / tipo</th>
-    <th style="${thC}">Cantidad</th>
-  </tr>`;
+  entradaRows.push(rowStr(cStr('6. ESPECIALES (totales del app)', 'Seccion') + cStr('', 'Seccion') + cStr('', 'Seccion')));
+  putIn('Usuarios en áreas especiales', d.nUsuariosEspeciales, 'Suma de usuarios de especiales');
+  putIn('m² áreas especiales', d.aEspeciales, 'Suma m² especiales', 'InputDec');
 
-  if (!d.mob || d.mob.length === 0) {
-    html += `<tr><td colspan="4" style="${tdDesc}">Sin mobiliario por calcular.</td></tr>`;
-  } else {
-    d.mob.forEach(m => {
-      html += `<tr>
-        <td style="${td}">${escX(m.mueble)}</td>
-        <td style="${tdDesc}" colspan="2">${escX(m.dim)}</td>
-        <td style="${tdC}">${escX(m.cant)}</td>
-      </tr>`;
-    });
-  }
+  entradaRows.push(rowStr(cStr('', 'Label') + cStr('', 'Label') + cStr('', 'Label')));
+  entradaRows.push(rowStr(cStr('Instrucciones: modifique solo las celdas amarillas. La hoja "Resultados" recalcula con las mismas reglas del aplicativo (puestos, comedores, vestidor, duchas, salas, circulación 10%). SS se toma del valor calculado en el app al exportar (celda Resultados B40) y puede ajustarse manualmente.', 'Nota') + cStr('', 'Nota') + cStr('', 'Nota')));
 
-  /* Notas de usuario */
-  const notas = [];
-  if (d.inp.notaOcupantes) notas.push(['Puestos de trabajo', d.inp.notaOcupantes]);
-  if (d.inp.notaSalas) notas.push(['Afluencia y edificio', d.inp.notaSalas]);
-  if (d.inp.notaComplementos) notas.push(['Personal de apoyo', d.inp.notaComplementos]);
-  if (d.inp.notaGeneral) notas.push(['Estacionamiento y ubicación', d.inp.notaGeneral]);
-  if (d.inp.notaEspeciales) notas.push(['Áreas especiales', d.inp.notaEspeciales]);
+  /* Map fila Excel real:
+     Row1 titulo, 2 sub, 3 enc, 4 sec puestos, then:
+     Excel row 5 = B5 plataforma ... let me count carefully
+  */
+  // After building, actual Excel rows:
+  // 1 Titulo, 2 Sub, 3 Enc
+  // 4 Seccion puestos
+  // 5 Plat, 6 Est, 7 EstL, 8 Of, 9 Rec, 10 Op
+  // 11 Seccion afluencia
+  // 12 Vis, 13 Pisos, 14 Muj, 15 Lact
+  // 16 Seccion apoyo
+  // 17 Vig, 18 Limp
+  // 19 Seccion salas
+  // 20 Ind, 21 GrupCant, 22 GrupCap, 23 CapCant, 24 CapCap
+  // 25 Seccion estac
+  // 26 EstInst, 27 EstVis, 28 ChkEst, 29 Centro
+  // 30 Seccion especiales
+  // 31 UsuEsp, 32 m2Esp
 
-  if (notas.length) {
-    html += `
-  <tr><td colspan="4" style="height:10px;border:none;"></td></tr>
-  <tr><td colspan="4" style="${sub}">5. Notas del proyecto</td></tr>`;
-    notas.forEach(([secN, txt]) => {
-      html += `<tr><td style="${td};font-weight:700;background:${TINTE};">${escX(secN)}</td><td colspan="3" style="${notaSt}">${escX(txt)}</td></tr>`;
-    });
-  }
+  const R = {
+    plat: 5, est: 6, estL: 7, ofi: 8, rec: 9, op: 10,
+    vis: 12, pisos: 13, muj: 14, lact: 15,
+    vig: 17, limp: 18,
+    sInd: 20, sGrupC: 21, sGrupCap: 22, sCapC: 23, sCapCap: 24,
+    eInst: 26, eVis: 27, chkE: 28, centro: 29,
+    usuEsp: 31, m2Esp: 32
+  };
+  const E = (r) => `Entrada!B${r}`;
 
-  html += `
-  <tr><td colspan="4" style="height:10px;border:none;"></td></tr>
-  <tr><td colspan="4" style="${tdDesc}">Colores AyA · Azul #1B294E · Dorado #C9AD6E · Uso interno UEN Programación y Control</td></tr>
-</table>
-</body>
-</html>`;
+  /* ========== HOJA RESULTADOS ========== */
+  const res = [];
+  res.push(rowStr(cStr('RESULTADOS · fórmulas vinculadas a Entrada', 'Titulo') + cStr('', 'Titulo') + cStr('', 'Titulo') + cStr('', 'Titulo')));
+  res.push(rowStr(cStr('KPI', 'KPILbl') + cStr('Valor', 'KPILbl') + cStr('Fórmula / criterio', 'KPILbl') + cStr('', 'KPILbl')));
 
-  const blob = new Blob(['\ufeff' + html], { type: 'application/vnd.ms-excel;charset=utf-8' });
+  // Ocupantes y áreas clave con fórmulas
+  // B3 funcionarios admin puestos+esp
+  // We'll layout:
+  // Row 3: Funcionarios (puestos + usu esp)
+  // Row 4: nFuncAdmin
+  // Row 5: nFunc total
+  // Row 6: total personas
+  // Row 7: area puestos
+  // ...
+
+  let rr = 3;
+  const addResLabel = (label) => {
+    // returns current row number used
+  };
+
+  // Use sequential rows starting at 3
+  // R3: Funcionarios puestos
+  res.push(rowStr(
+    cStr('Funcionarios (puestos + especiales + operativo campo)', 'Label') +
+    cForm(`=Entrada!B${R.plat}+Entrada!B${R.est}+Entrada!B${R.estL}+Entrada!B${R.ofi}+Entrada!B${R.rec}+Entrada!B${R.usuEsp}+Entrada!B${R.op}`, d.nFuncionarios, 'FormulaInt', 'Number') +
+    cStr('Plataforma+Estaciones+Oficina+Recepción+Especiales+Operativo de campo', 'Hint') +
+    cStr('', 'Label')
+  )); // row 3
+  res.push(rowStr(
+    cStr('Comedor principal (sin operativo)', 'Label') +
+    cForm(`=Entrada!B${R.plat}+Entrada!B${R.est}+Entrada!B${R.estL}+Entrada!B${R.ofi}+Entrada!B${R.rec}+Entrada!B${R.usuEsp}+Entrada!B${R.vig}+Entrada!B${R.limp}`, d.nFuncionarios - inp.nOperativo + inp.nVigilancia + inp.nLimpieza, 'FormulaInt', 'Number') +
+    cStr('Puestos admin + especiales + vigilancia + limpieza (comedor funcionarios)', 'Hint') +
+    cStr('', 'Label')
+  )); // row 4
+  res.push(rowStr(
+    cStr('Trabajadores totales (SS / per-cápita)', 'Label') +
+    cForm(`=B3+Entrada!B${R.vig}+Entrada!B${R.limp}`, d.nFunc, 'FormulaInt', 'Number') +
+    cStr('Funcionarios + personal complementario (vig + limpieza)', 'Hint') +
+    cStr('', 'Label')
+  )); // row 5
+  res.push(rowStr(
+    cStr('Ocupantes totales (con visitantes)', 'Label') +
+    cForm(`=B5+Entrada!B${R.vis}`, d.totalPersonas, 'FormulaInt', 'Number') +
+    cStr('Trabajadores + visitantes', 'Hint') +
+    cStr('', 'Label')
+  )); // row 6
+
+  res.push(rowStr(cStr('DESGLOSE DE ÁREAS (m²)', 'Subtitulo') + cStr('', 'Subtitulo') + cStr('', 'Subtitulo') + cStr('', 'Subtitulo'))); // 7
+
+  res.push(rowStr(cStr('Área', 'EncIzq') + cStr('m²', 'Enc') + cStr('Criterio', 'EncIzq') + cStr('Cant. ref.', 'Enc'))); // 8
+
+  // Puestos — rows 9-13
+  res.push(rowStr(cStr('Plataforma', 'Label') + cForm(`=Entrada!B${R.plat}*6`, d.aPlataforma, 'Formula') + cStr('6 m² × cantidad', 'Hint') + cForm(`=Entrada!B${R.plat}`, inp.nPlataforma, 'FormulaInt', 'Number'))); // 9
+  res.push(rowStr(cStr('Estación recta', 'Label') + cForm(`=Entrada!B${R.est}*8`, d.aEstacion, 'Formula') + cStr('8 m² × cantidad', 'Hint') + cForm(`=Entrada!B${R.est}`, inp.nEstacion, 'FormulaInt', 'Number'))); // 10
+  res.push(rowStr(cStr('Estación en L', 'Label') + cForm(`=Entrada!B${R.estL}*10`, d.aEstacionL, 'Formula') + cStr('10 m² × cantidad', 'Hint') + cForm(`=Entrada!B${R.estL}`, inp.nEstacionL, 'FormulaInt', 'Number'))); // 11
+  res.push(rowStr(cStr('Oficina', 'Label') + cForm(`=Entrada!B${R.ofi}*12`, d.aOficina, 'Formula') + cStr('12 m² × cantidad', 'Hint') + cForm(`=Entrada!B${R.ofi}`, inp.nOficina, 'FormulaInt', 'Number'))); // 12
+  res.push(rowStr(cStr('Recepción', 'Label') + cForm(`=Entrada!B${R.rec}*10`, d.aRecepcion, 'Formula') + cStr('10 m² × cantidad', 'Hint') + cForm(`=Entrada!B${R.rec}`, inp.nRecepcion, 'FormulaInt', 'Number'))); // 13
+  res.push(rowStr(cStr('Subtotal puestos', 'Seccion') + cForm('=B9+B10+B11+B12+B13', d.aPuestos, 'Formula') + cStr('', 'Seccion') + cStr('', 'Seccion'))); // 14
+
+  // Espera 15
+  res.push(rowStr(cStr('Sala de espera', 'Label') + cForm(`=Entrada!B${R.vis}*1.4`, d.aEspera, 'Formula') + cStr('1.4 m² × visitantes', 'Hint') + cForm(`=Entrada!B${R.vis}`, inp.nVisitantes, 'FormulaInt', 'Number'))); // 15
+
+  // Comedor principal: cap = CEILING(admin/2)*2 equivalent ROUNDUP(admin/2,0)*2
+  // aComedor = cap * 1.4 * 1.15; cocineta = IF(cap>0,4,0)
+  res.push(rowStr(cStr('Capacidad comedor funcionarios', 'Label') + cForm('=IF(B4>0,ROUNDUP(B4/2,0)*2,0)', d.capComedor, 'FormulaInt', 'Number') + cStr('Admin / 2 tandas → par superior', 'Hint') + cStr('', 'Label'))); // 16
+  res.push(rowStr(cStr('Comedor funcionarios + 15%', 'Label') + cForm('=B16*1.4*1.15', d.aComedor, 'Formula') + cStr('cap × 1.4 m² × 1.15 circulación', 'Hint') + cStr('', 'Label'))); // 17
+  res.push(rowStr(cStr('Cocineta funcionarios', 'Label') + cForm('=IF(B16>0,4,0)', d.aCocineta, 'Formula') + cStr('4 m² si hay comedor', 'Hint') + cStr('', 'Label'))); // 18
+  res.push(rowStr(cStr('Comedor + cocineta (funcionarios)', 'Seccion') + cForm('=B17+B18', d.aComedorTotal, 'Formula') + cStr('', 'Seccion') + cStr('', 'Seccion'))); // 19
+
+  // Comedor operativo
+  res.push(rowStr(cStr('Capacidad comedor operativo', 'Label') + cForm(`=IF(Entrada!B${R.op}>0,ROUNDUP(Entrada!B${R.op}/2,0)*2,0)`, d.capComedorOp, 'FormulaInt', 'Number') + cStr('Operativos / 2 tandas → par superior', 'Hint') + cStr('', 'Label'))); // 20
+  res.push(rowStr(cStr('Comedor operativo + 15%', 'Label') + cForm('=B20*1.4*1.15', d.aComedorOpTotal - (d.capComedorOp > 0 ? 4 : 0), 'Formula') + cStr('cap × 1.4 × 1.15', 'Hint') + cStr('', 'Label'))); // 21
+  res.push(rowStr(cStr('Cocineta operativa', 'Label') + cForm('=IF(B20>0,4,0)', d.capComedorOp > 0 ? 4 : 0, 'Formula') + cStr('4 m² si hay comedor op.', 'Hint') + cStr('', 'Label'))); // 22
+  res.push(rowStr(cStr('Comedor operativo + cocineta', 'Seccion') + cForm('=B21+B22', d.aComedorOpTotal, 'Formula') + cStr('', 'Seccion') + cStr('', 'Seccion'))); // 23
+
+  // Vestidor y duchas
+  res.push(rowStr(cStr('Área vestidor operativo', 'Label') + cForm(`=Entrada!B${R.op}*1.5`, d.aVestidorOp, 'Formula') + cStr('1.5 m² × operativos', 'Hint') + cForm(`=Entrada!B${R.op}`, inp.nOperativo, 'FormulaInt', 'Number'))); // 24
+  res.push(rowStr(cStr('N° duchas operativas', 'Label') + cForm(`=IF(Entrada!B${R.op}>0,ROUNDUP(Entrada!B${R.op}/10,0),0)`, d.nDuchasOp, 'FormulaInt', 'Number') + cStr('1 ducha cada 10 operativos', 'Hint') + cStr('', 'Label'))); // 25
+  res.push(rowStr(cStr('Área duchas operativas', 'Label') + cForm('=B25*1.2', d.aDuchasOp, 'Formula') + cStr('1.2 m² × n° duchas', 'Hint') + cStr('', 'Label'))); // 26
+
+  // Salas
+  res.push(rowStr(cStr('Salas individuales', 'Label') + cForm(`=Entrada!B${R.sInd}*MAX(4,2.5)`, d.aSalaInd, 'Formula') + cStr('máx(4, 2.5) m² × salas', 'Hint') + cForm(`=Entrada!B${R.sInd}`, inp.nSalasInd, 'FormulaInt', 'Number'))); // 27
+  res.push(rowStr(cStr('Salas grupales', 'Label') + cForm(`=Entrada!B${R.sGrupC}*MAX(4,Entrada!B${R.sGrupCap}*2.5)`, d.aSalaGrup, 'Formula') + cStr('cant × máx(4, cap×2.5)', 'Hint') + cForm(`=Entrada!B${R.sGrupC}`, inp.nSalasGrupCant, 'FormulaInt', 'Number'))); // 28
+  res.push(rowStr(cStr('Salas capacitación', 'Label') + cForm(`=Entrada!B${R.sCapC}*MAX(4,Entrada!B${R.sCapCap}*2.5)`, d.aSalaCap, 'Formula') + cStr('cant × máx(4, cap×2.5)', 'Hint') + cForm(`=Entrada!B${R.sCapC}`, inp.nSalasCapCant, 'FormulaInt', 'Number'))); // 29
+
+  // Lactancia
+  res.push(rowStr(cStr('Sala de lactancia', 'Label') + cForm(`=IF(OR(Entrada!B${R.lact}>0,Entrada!B${R.muj}>=30),9,0)`, d.aLactancia, 'Formula') + cStr('9 m² si lactancia≥1 o mujeres≥30', 'Hint') + cStr('', 'Label'))); // 30
+
+  // SS - valor exportado del app (editable) porque la tabla normativa es compleja
+  res.push(rowStr(cStr('SS + Ley 7600 (m²)', 'Label') + cNum(d.aBanos, 'InputDec') + cStr('Valor del app al exportar — editable (normativa escalonada)', 'Hint') + cStr('', 'Label'))); // 31
+
+  // TI, aseo, vigilancia
+  res.push(rowStr(cStr('Cuarto de TI', 'Label') + cForm(`=Entrada!B${R.pisos}*3`, d.aTI, 'Formula') + cStr('3 m² × pisos', 'Hint') + cForm(`=Entrada!B${R.pisos}`, inp.nPisos, 'FormulaInt', 'Number'))); // 32
+  res.push(rowStr(cStr('Cuarto de aseo', 'Label') + cForm(`=Entrada!B${R.pisos}*3`, d.aAseo, 'Formula') + cStr('3 m² × pisos', 'Hint') + cForm(`=Entrada!B${R.pisos}`, inp.nPisos, 'FormulaInt', 'Number'))); // 33
+  res.push(rowStr(cStr('Vigilancia', 'Label') + cForm(`=Entrada!B${R.vig}*4`, d.aVigilancia, 'Formula') + cStr('4 m² × vigilantes', 'Hint') + cForm(`=Entrada!B${R.vig}`, inp.nVigilancia, 'FormulaInt', 'Number'))); // 34
+
+  // Especiales
+  res.push(rowStr(cStr('Áreas especiales', 'Label') + cForm(`=Entrada!B${R.m2Esp}`, d.aEspeciales, 'Formula') + cStr('Desde Entrada (m² especiales)', 'Hint') + cStr('', 'Label'))); // 35
+
+  // Total interno y circulación
+  res.push(rowStr(cStr('TOTAL INTERNO', 'Seccion') + cForm('=B14+B15+B19+B23+B24+B26+B27+B28+B29+B30+B31+B32+B33+B34+B35', d.totalInterno, 'Formula') + cStr('Suma áreas interiores', 'Seccion') + cStr('', 'Seccion'))); // 36
+  res.push(rowStr(cStr('Circulación general 10%', 'Label') + cForm('=B36*0.1', d.circulacion, 'Formula') + cStr('10% sobre área interior', 'Hint') + cStr('', 'Label'))); // 37
+  res.push(rowStr(cStr('ÁREA TOTAL REQUERIDA', 'TotalTxt') + cForm('=B36+B37', d.totalGeneral, 'Total') + cStr('Sin estacionamiento', 'TotalTxt') + cStr('', 'TotalTxt'))); // 38
+  res.push(rowStr(cStr('m² por persona', 'Label') + cForm('=IF(B6>0,B38/B6,0)', d.perCapita, 'Formula') + cStr('Área total / ocupantes', 'Hint') + cStr('', 'Label'))); // 39
+
+  // Estacionamiento informativo
+  res.push(rowStr(cStr('Estac. institucional (info)', 'Label') + cForm(`=IF(Entrada!B${R.chkE}=1,Entrada!B${R.eInst}*12.5*1.3,0)`, d.aEstacInst, 'Formula') + cStr('Solo si chk estac=1 · no suma al total', 'Hint') + cStr('', 'Label'))); // 40
+  res.push(rowStr(cStr('Estac. visitantes (info)', 'Label') + cForm(`=IF(Entrada!B${R.chkE}=1,Entrada!B${R.eVis}*12.5*1.3,0)`, d.inp.chkEstac ? (d.aEstac - d.aEstacInst) : 0, 'Formula') + cStr('Aprox. sin split accesible · informativo', 'Hint') + cStr('', 'Label'))); // 41
+
+  res.push(rowStr(cStr('', 'Label') + cStr('', 'Label') + cStr('', 'Label') + cStr('', 'Label')));
+  res.push(rowStr(cStr('Celdas azul claro = fórmulas (no editar). Celdas amarillas en Entrada y SS (B31) = editables. Al cambiar Entrada, Resultados se actualiza al abrir/recalcular en Excel.', 'Nota') + cStr('', 'Nota') + cStr('', 'Nota') + cStr('', 'Nota')));
+
+  /* ========== HOJA MOBILIARIO (cantidades con fórmulas) ========== */
+  const mob = [];
+  mob.push(rowStr(cStr('MOBILIARIO ESTIMADO (cantidades con fórmula)', 'Titulo') + cStr('', 'Titulo') + cStr('', 'Titulo')));
+  mob.push(rowStr(cStr('Mueble', 'EncIzq') + cStr('Cantidad', 'Enc') + cStr('Criterio', 'EncIzq')));
+  mob.push(rowStr(cStr('Plataforma de servicio', 'Label') + cForm(`=Entrada!B${R.plat}`, inp.nPlataforma, 'FormulaInt', 'Number') + cStr('1 por plataforma', 'Hint')));
+  mob.push(rowStr(cStr('Estación de trabajo recta', 'Label') + cForm(`=Entrada!B${R.est}`, inp.nEstacion, 'FormulaInt', 'Number') + cStr('1.50×0.60 m', 'Hint')));
+  mob.push(rowStr(cStr('Estación de trabajo en L', 'Label') + cForm(`=Entrada!B${R.estL}`, inp.nEstacionL, 'FormulaInt', 'Number') + cStr('1.80×1.20 + lateral 0.80×0.60', 'Hint')));
+  mob.push(rowStr(cStr('Escritorio de oficina (L)', 'Label') + cForm(`=Entrada!B${R.ofi}`, inp.nOficina, 'FormulaInt', 'Number') + cStr('1 por oficina', 'Hint')));
+  mob.push(rowStr(cStr('Estación de recepción (L)', 'Label') + cForm(`=Entrada!B${R.rec}`, inp.nRecepcion, 'FormulaInt', 'Number') + cStr('1 por recepción', 'Hint')));
+  mob.push(rowStr(cStr('Escritorio de vigilancia', 'Label') + cForm(`=Entrada!B${R.vig}`, inp.nVigilancia, 'FormulaInt', 'Number') + cStr('1 por vigilante', 'Hint')));
+  mob.push(rowStr(cStr('Arturito', 'Label') + cForm(`=Entrada!B${R.plat}+Entrada!B${R.est}+Entrada!B${R.estL}+Entrada!B${R.ofi}+Entrada!B${R.rec}+Entrada!B${R.vig}`, inp.nPlataforma+inp.nEstacion+inp.nEstacionL+inp.nOficina+inp.nRecepcion+inp.nVigilancia, 'FormulaInt', 'Number') + cStr('1 por puesto + vigilancia', 'Hint')));
+  mob.push(rowStr(cStr('Silla ejecutiva ergonómica', 'Label') + cForm(`=Entrada!B${R.plat}+Entrada!B${R.est}+Entrada!B${R.estL}+Entrada!B${R.ofi}+Entrada!B${R.rec}+Entrada!B${R.vig}+Entrada!B${R.usuEsp}`, d.nFuncionarios - inp.nOperativo + inp.nVigilancia, 'FormulaInt', 'Number') + cStr('1 por puesto admin (incl. especiales y vig.; sin operativo)', 'Hint')));
+  mob.push(rowStr(cStr('Silla simple comedor funcionarios', 'Label') + cForm('=Resultados!B16', d.capComedor, 'FormulaInt', 'Number') + cStr('= capacidad comedor', 'Hint')));
+  mob.push(rowStr(cStr('Mesa comedor 4 puestos (func.)', 'Label') + cForm('=IF(Resultados!B16>0,ROUNDUP(Resultados!B16/4,0),0)', Math.ceil((d.capComedor || 0) / 4) || 0, 'FormulaInt', 'Number') + cStr('cap / 4', 'Hint')));
+  mob.push(rowStr(cStr('Silla comedor operativo', 'Label') + cForm('=Resultados!B20', d.capComedorOp, 'FormulaInt', 'Number') + cStr('= capacidad comedor op.', 'Hint')));
+  mob.push(rowStr(cStr('Mesa comedor operativo 4 puestos', 'Label') + cForm('=IF(Resultados!B20>0,ROUNDUP(Resultados!B20/4,0),0)', Math.ceil((d.capComedorOp || 0) / 4) || 0, 'FormulaInt', 'Number') + cStr('cap op. / 4', 'Hint')));
+  mob.push(rowStr(cStr('Casillero operativo', 'Label') + cForm(`=Entrada!B${R.op}`, inp.nOperativo, 'FormulaInt', 'Number') + cStr('180×45×38 cm · 1 por operativo', 'Hint')));
+  mob.push(rowStr(cStr('Mesas capacitación', 'Label') + cForm(`=Entrada!B${R.sCapC}*ROUNDUP(Entrada!B${R.sCapCap}/2,0)`, inp.nSalasCapCant * Math.ceil((inp.nSalasCapCap || 0) / 2), 'FormulaInt', 'Number') + cStr('1 mesa cada 2 personas × salas', 'Hint')));
+  mob.push(rowStr(cStr('Sillas acolchadas capacitación', 'Label') + cForm(`=Entrada!B${R.sCapC}*ROUNDUP(Entrada!B${R.sCapCap}/2,0)*2`, inp.nSalasCapCant * Math.ceil((inp.nSalasCapCap || 0) / 2) * 2, 'FormulaInt', 'Number') + cStr('2 sillas por mesa', 'Hint')));
+  mob.push(rowStr(cStr('Mesa de reunión grupal', 'Label') + cForm(`=Entrada!B${R.sGrupC}`, inp.nSalasGrupCant, 'FormulaInt', 'Number') + cStr('1 por sala grupal', 'Hint')));
+  mob.push(rowStr(cStr('Sillas reunión', 'Label') + cForm(`=Entrada!B${R.sGrupC}*Entrada!B${R.sGrupCap}+Entrada!B${R.sInd}`, inp.nSalasGrupCant * inp.nSalasGrupCap + inp.nSalasInd, 'FormulaInt', 'Number') + cStr('cap grupal × salas + individuales', 'Hint')));
+
+  const workbook = `<?xml version="1.0"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+ xmlns:o="urn:schemas-microsoft-com:office:office"
+ xmlns:x="urn:schemas-microsoft-com:office:excel"
+ xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"
+ xmlns:html="http://www.w3.org/TR/REC-html40">
+${styles}
+<Worksheet ss:Name="Entrada">
+  <Table ss:DefaultColumnWidth="80">
+    <Column ss:Width="220"/>
+    <Column ss:Width="90"/>
+    <Column ss:Width="280"/>
+    ${entradaRows.join('\\n')}
+  </Table>
+  <WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel"><FreezePanes/><FrozenNoSplit/><SplitHorizontal>3</SplitHorizontal><TopRowBottomPane>3</TopRowBottomPane></WorksheetOptions>
+</Worksheet>
+<Worksheet ss:Name="Resultados">
+  <Table ss:DefaultColumnWidth="80">
+    <Column ss:Width="260"/>
+    <Column ss:Width="90"/>
+    <Column ss:Width="300"/>
+    <Column ss:Width="80"/>
+    ${res.join('\\n')}
+  </Table>
+</Worksheet>
+<Worksheet ss:Name="Mobiliario">
+  <Table ss:DefaultColumnWidth="80">
+    <Column ss:Width="260"/>
+    <Column ss:Width="90"/>
+    <Column ss:Width="280"/>
+    ${mob.join('\\n')}
+  </Table>
+</Worksheet>
+</Workbook>`;
+
+  // Fix accidental double-escaped newlines from join
+  const xml = workbook.replace(/\\n/g, '\n');
+
+  const blob = new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   const fecha = new Date().toISOString().slice(0, 10);
-  const nombreArchivo = (d.inp.tituloInforme || 'proyecto').replace(/[^\w\-áéíóúñÁÉÍÓÚÑ ]+/g, '').trim().replace(/\s+/g, '_').slice(0, 40);
+  const nombreArchivo = (inp.tituloInforme || 'proyecto').replace(/[^\w\-áéíóúñÁÉÍÓÚÑ ]+/g, '').trim().replace(/\s+/g, '_').slice(0, 40);
   a.href = url;
   a.download = `calc-area-aya_${nombreArchivo || 'datos'}_${fecha}.xls`;
   document.body.appendChild(a);
