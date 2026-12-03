@@ -506,6 +506,7 @@ footer { text-align:center; font-size:0.75rem; padding:10px; background: var(--a
           <button class="btn-azul" onclick="exportarJSON()" title="Descargar todos los datos del formulario">⬇ Exportar JSON</button>
           <button class="btn-azul" onclick="document.getElementById('importJSON').click()" title="Cargar datos desde un archivo JSON">⬆ Importar JSON</button>
           <input type="file" id="importJSON" accept="application/json,.json" style="display:none" onchange="importarJSON(event)">
+          <button class="btn-dorado" onclick="exportarExcel()" title="Descargar resumen y desglose en Excel con colores AyA">📊 Exportar Excel</button>
           <button class="btn-gris" onclick="resetForm()">↺ Reiniciar</button>
           <div class="elaborado-grupo">
             <label for="elaboradoPor">Elaborado por:</label>
@@ -1252,6 +1253,216 @@ function importarJSON(ev) {
     alert('Error al leer el archivo.');
   };
   reader.readAsText(file, 'UTF-8');
+}
+
+/* ============================================================
+   Exportar Excel (.xls) con colores AyA — legible para logística
+   ============================================================ */
+function exportarExcel() {
+  const d = recopilarDatos();
+  const AZUL = '#1B294E';
+  const DORADO = '#C9AD6E';
+  const DORADO_OSC = '#8B7338';
+  const FONDO = '#F5F6FA';
+  const BLANCO = '#FFFFFF';
+  const GRIS = '#5B678A';
+  const TINTE = '#F7F1E3';
+
+  const th = 'background:' + AZUL + ';color:' + BLANCO + ';font-weight:700;text-align:left;padding:8px 10px;border:1px solid ' + AZUL + ';';
+  const thC = th + 'text-align:center;';
+  const thR = th + 'text-align:right;';
+  const td = 'padding:6px 10px;border:1px solid #C5CAD8;color:' + AZUL + ';vertical-align:top;';
+  const tdC = td + 'text-align:center;font-weight:700;';
+  const tdR = td + 'text-align:right;font-weight:600;';
+  const tdDesc = td + 'color:' + GRIS + ';font-size:11px;';
+  const sec = 'background:' + TINTE + ';color:' + AZUL + ';font-weight:700;text-transform:uppercase;letter-spacing:0.5px;padding:7px 10px;border:1px solid #E0D4B8;';
+  const total = 'background:' + AZUL + ';color:' + BLANCO + ';font-weight:700;padding:8px 10px;border:1px solid ' + AZUL + ';';
+  const kpiL = 'background:' + FONDO + ';color:' + GRIS + ';font-size:10px;text-transform:uppercase;padding:6px 10px;border:1px solid #D5DAE6;';
+  const kpiV = 'background:' + BLANCO + ';color:' + AZUL + ';font-size:16px;font-weight:700;padding:8px 10px;border:1px solid #D5DAE6;';
+  const kpiDestL = 'background:' + AZUL + ';color:' + DORADO + ';font-size:10px;text-transform:uppercase;padding:6px 10px;border:1px solid ' + AZUL + ';';
+  const kpiDestV = 'background:' + AZUL + ';color:' + BLANCO + ';font-size:16px;font-weight:700;padding:8px 10px;border:1px solid ' + AZUL + ';';
+  const stTitulo = 'background:' + AZUL + ';color:' + BLANCO + ';font-size:16px;font-weight:700;padding:12px 14px;border:1px solid ' + AZUL + ';';
+  const sub = 'background:' + DORADO + ';color:' + AZUL + ';font-weight:700;padding:8px 10px;border:1px solid ' + DORADO_OSC + ';';
+  const notaSt = 'background:' + TINTE + ';color:' + AZUL + ';padding:8px 10px;border-left:3px solid ' + DORADO + ';border:1px solid #E0D4B8;';
+
+  const escX = (s) => String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+  const filaDatos = (concepto, cant, obs) =>
+    `<tr><td style="${td}">${escX(concepto)}</td><td style="${tdC}">${escX(cant)}</td><td style="${tdDesc}">${escX(obs)}</td></tr>`;
+
+  let html = `
+<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+<head>
+<meta charset="UTF-8">
+<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet>
+<x:Name>Cálculo de Área AyA</x:Name>
+<x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions>
+</x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->
+<style>
+  table { border-collapse: collapse; font-family: Calibri, Arial, sans-serif; font-size: 12px; }
+  td, th { mso-number-format:'\\@'; }
+  .num { mso-number-format:'0.0'; }
+</style>
+</head>
+<body>
+<table>
+  <tr><td colspan="4" style="${stTitulo}">Calculadora de Área · Edificaciones · AyA</td></tr>
+  <tr><td colspan="4" style="${sub}">${escX(d.inp.tituloInforme || 'Sin título de informe')}</td></tr>
+  <tr><td colspan="4" style="${tdDesc}">Exportado: ${escX(new Date().toLocaleString('es-CR'))}${d.inp.elaboradoPor ? ' · Elaborado por: ' + escX(d.inp.elaboradoPor) : ''}</td></tr>
+  <tr><td colspan="4" style="height:8px;border:none;"></td></tr>
+
+  <!-- RESUMEN -->
+  <tr><td colspan="4" style="${sub}">1. Resumen ejecutivo</td></tr>
+  <tr>
+    <td style="${kpiDestL}">Área total requerida</td>
+    <td style="${kpiL}">Ocupantes totales</td>
+    <td style="${kpiL}">Área por persona</td>
+    <td style="${kpiL}">Funcionarios</td>
+  </tr>
+  <tr>
+    <td style="${kpiDestV}">${fmt(d.totalGeneral, 1)} m²</td>
+    <td style="${kpiV}">${fmtInt(d.totalPersonas)}</td>
+    <td style="${kpiV}">${fmt(d.perCapita, 1)} m²</td>
+    <td style="${kpiV}">${fmtInt(d.nFuncionarios)}</td>
+  </tr>
+  <tr>
+    <td style="${kpiL}">Personal complementario</td>
+    <td style="${kpiL}">Visitantes</td>
+    <td style="${kpiL}">Personal operativo</td>
+    <td style="${kpiL}">Pisos</td>
+  </tr>
+  <tr>
+    <td style="${kpiV}">${fmtInt(d.nPersonalComplementario)}</td>
+    <td style="${kpiV}">${fmtInt(d.inp.nVisitantes)}</td>
+    <td style="${kpiV}">${fmtInt(d.inp.nOperativo)}</td>
+    <td style="${kpiV}">${fmtInt(d.inp.nPisos)}</td>
+  </tr>
+  <tr><td colspan="4" style="height:10px;border:none;"></td></tr>
+
+  <!-- DATOS DE ENTRADA -->
+  <tr><td colspan="4" style="${sub}">2. Datos de entrada</td></tr>
+  <tr>
+    <th style="${th}">Concepto</th>
+    <th style="${thC}">Cantidad</th>
+    <th style="${th}" colspan="2">Observación</th>
+  </tr>
+  <tr><td colspan="4" style="${sec}">Puestos de trabajo</td></tr>
+  ${filaDatos('Plataforma / ventanilla', d.inp.nPlataforma, '6 m² · mueble 4.75×0.70 m')}
+  ${filaDatos('Recepción', d.inp.nRecepcion, '10 m² · mueble L + mostrador')}
+  ${filaDatos('Estación recta', d.inp.nEstacion, '8 m² · escritorio 1.50×0.60 m')}
+  ${filaDatos('Estación en L', d.inp.nEstacionL, '10 m² · 1.80×1.20 + lateral 0.80×0.60')}
+  ${filaDatos('Oficina privada', d.inp.nOficina, '12 m² · escritorio L')}
+  ${filaDatos('Personal operativo (campo)', d.inp.nOperativo, 'Comedor operativo + vestidor 1.5 m² + 1 ducha/10')}
+  <tr><td colspan="4" style="${sec}">Afluencia y edificio</td></tr>
+  ${filaDatos('Visitantes simultáneos', d.inp.nVisitantes, 'Espera 1.4 m² c/u')}
+  ${filaDatos('Número de pisos', d.inp.nPisos, 'TI y aseo 3 m² por piso')}
+  ${filaDatos('Funcionarias mujeres', d.inp.nMujeres, 'Split H/M SS · lactancia CIHSE ≥30')}
+  ${filaDatos('En período de lactancia', d.inp.nLactancia, '≥1 obliga sala 9 m² (Decreto 44943)')}
+  <tr><td colspan="4" style="${sec}">Personal de apoyo</td></tr>
+  ${filaDatos('Vigilantes', d.inp.nVigilancia, '4 m² c/u · ocupante')}
+  ${filaDatos('Personal de limpieza', d.inp.nLimpieza, 'Cuenta como ocupante')}
+  <tr><td colspan="4" style="${sec}">Salas</td></tr>
+  ${filaDatos('Salas individuales', d.inp.nSalasInd, '1 persona · mín. 4 m²')}
+  ${filaDatos('Salas grupales', d.inp.nSalasGrupCant, d.inp.nSalasGrupCap + ' personas/sala · 2.5 m² c/u')}
+  ${filaDatos('Salas de capacitación', d.inp.nSalasCapCant, d.inp.nSalasCapCap + ' personas/sala · mesa 0.90×1.50 c/2 pers.')}
+  <tr><td colspan="4" style="${sec}">Estacionamiento y ubicación</td></tr>
+  ${filaDatos('Estacionamiento institucional', d.inp.chkEstac ? d.inp.nEstacInst : 0, '12.5 m² c/u · informativo (no suma al total)')}
+  ${filaDatos('Estacionamiento visitantes', d.inp.chkEstac ? d.inp.nEstacVis : 0, 'Accesible máx(2, 5%) · informativo')}
+  ${filaDatos('Centro comercial', d.inp.esCentroComercial ? 'Sí' : 'No', d.inp.esCentroComercial ? 'Exime SS Ley 7600' : 'Requiere SS Ley 7600')}
+  <tr><td colspan="4" style="height:10px;border:none;"></td></tr>
+
+  <!-- DESGLOSE DE ÁREAS -->
+  <tr><td colspan="4" style="${sub}">3. Desglose de áreas</td></tr>
+  <tr>
+    <th style="${th}">Área</th>
+    <th style="${thC}">Cant.</th>
+    <th style="${th}">Detalle</th>
+    <th style="${thR}">m²</th>
+  </tr>`;
+
+  d.filas.forEach(f => {
+    if (f.tipo === 'seccion') {
+      html += `<tr><td colspan="4" style="${sec}">${escX(f.nombre)}</td></tr>`;
+    } else {
+      const m2 = f.valor > 0 ? fmt(f.valor, 1) : '—';
+      html += `<tr>
+        <td style="${td}">${escX(f.area)}</td>
+        <td style="${tdC}">${escX(String(f.cant))}</td>
+        <td style="${tdDesc}">${escX(f.detalle.replace(/<[^>]+>/g, ''))}</td>
+        <td style="${tdR}" class="num">${m2}</td>
+      </tr>`;
+    }
+  });
+
+  html += `
+  <tr>
+    <td colspan="3" style="${total}">TOTAL ÁREA REQUERIDA (sin estacionamiento)</td>
+    <td style="${total}color:${DORADO};text-align:right;" class="num">${fmt(d.totalGeneral, 1)} m²</td>
+  </tr>`;
+
+  if (d.hayEstac) {
+    html += `<tr><td colspan="4" style="${notaSt}">Estacionamiento (no incluido en el total): ${fmtInt(d.inp.nEstacInst)} institucional(es)${d.inp.nEstacVis ? ' · ' + fmtInt(d.inp.nEstacVis) + ' visitante(s)' : ''}</td></tr>`;
+  }
+
+  html += `
+  <tr><td colspan="4" style="height:10px;border:none;"></td></tr>
+
+  <!-- MOBILIARIO -->
+  <tr><td colspan="4" style="${sub}">4. Mobiliario estimado</td></tr>
+  <tr>
+    <th style="${th}">Mueble</th>
+    <th style="${th}" colspan="2">Dimensiones / tipo</th>
+    <th style="${thC}">Cantidad</th>
+  </tr>`;
+
+  if (!d.mob || d.mob.length === 0) {
+    html += `<tr><td colspan="4" style="${tdDesc}">Sin mobiliario por calcular.</td></tr>`;
+  } else {
+    d.mob.forEach(m => {
+      html += `<tr>
+        <td style="${td}">${escX(m.mueble)}</td>
+        <td style="${tdDesc}" colspan="2">${escX(m.dim)}</td>
+        <td style="${tdC}">${escX(m.cant)}</td>
+      </tr>`;
+    });
+  }
+
+  /* Notas de usuario */
+  const notas = [];
+  if (d.inp.notaOcupantes) notas.push(['Puestos de trabajo', d.inp.notaOcupantes]);
+  if (d.inp.notaSalas) notas.push(['Afluencia y edificio', d.inp.notaSalas]);
+  if (d.inp.notaComplementos) notas.push(['Personal de apoyo', d.inp.notaComplementos]);
+  if (d.inp.notaGeneral) notas.push(['Estacionamiento y ubicación', d.inp.notaGeneral]);
+  if (d.inp.notaEspeciales) notas.push(['Áreas especiales', d.inp.notaEspeciales]);
+
+  if (notas.length) {
+    html += `
+  <tr><td colspan="4" style="height:10px;border:none;"></td></tr>
+  <tr><td colspan="4" style="${sub}">5. Notas del proyecto</td></tr>`;
+    notas.forEach(([secN, txt]) => {
+      html += `<tr><td style="${td};font-weight:700;background:${TINTE};">${escX(secN)}</td><td colspan="3" style="${notaSt}">${escX(txt)}</td></tr>`;
+    });
+  }
+
+  html += `
+  <tr><td colspan="4" style="height:10px;border:none;"></td></tr>
+  <tr><td colspan="4" style="${tdDesc}">Colores AyA · Azul #1B294E · Dorado #C9AD6E · Uso interno UEN Programación y Control</td></tr>
+</table>
+</body>
+</html>`;
+
+  const blob = new Blob(['\ufeff' + html], { type: 'application/vnd.ms-excel;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const fecha = new Date().toISOString().slice(0, 10);
+  const nombreArchivo = (d.inp.tituloInforme || 'proyecto').replace(/[^\w\-áéíóúñÁÉÍÓÚÑ ]+/g, '').trim().replace(/\s+/g, '_').slice(0, 40);
+  a.href = url;
+  a.download = `calc-area-aya_${nombreArchivo || 'datos'}_${fecha}.xls`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }
 
 function resetForm() {
