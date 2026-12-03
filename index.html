@@ -1293,7 +1293,12 @@ function exportarExcel() {
   const rowStr = (cells) => '<Row>' + cells + '</Row>';
   const cStr = (text, style) => `<Cell${style ? ' ss:StyleID="' + style + '"' : ''}><Data ss:Type="String">${xmlEsc(text)}</Data></Cell>`;
   const cNum = (n, style) => `<Cell${style ? ' ss:StyleID="' + style + '"' : ''}><Data ss:Type="Number">${num(n)}</Data></Cell>`;
-  const cForm = (formula, cached, style, type) => `<Cell ss:StyleID="${style || 'Formula'}" ss:Formula="${xmlEsc(formula)}"><Data ss:Type="${type || 'Number'}">${cached}</Data></Cell>`;
+  /* SpreadsheetML exige ss:Formula en notación R1C1 (no A1).
+     Convierte referencias como B5, Entrada!B5, $B$5 → R5C2 (absolutas). */
+  const colNum = (L) => L.split('').reduce((n, ch) => n * 26 + (ch.charCodeAt(0) - 64), 0);
+  const a1ToR1C1 = (f) => f.replace(/(?<![A-Za-z0-9_.])\$?([A-Z]{1,3})\$?(\d+)(?![A-Za-z0-9_(])/g,
+    (m, col, row) => `R${row}C${colNum(col)}`);
+  const cForm = (formula, cached, style, type) => `<Cell ss:StyleID="${style || 'Formula'}" ss:Formula="${xmlEsc(a1ToR1C1(formula))}"><Data ss:Type="${type || 'Number'}">${cached}</Data></Cell>`;
 
   /* ========== HOJA ENTRADA ==========
      Columna B = valores editables (amarillo)
